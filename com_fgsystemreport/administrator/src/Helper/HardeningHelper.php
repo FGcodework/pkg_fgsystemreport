@@ -195,6 +195,32 @@ final class HardeningHelper
     ];
 
     /**
+     * Elements of the enabled plugins in a list of #__extensions rows.
+     *
+     * @param   array  $rows  rows (arrays or objects) with 'element' and 'enabled'
+     *
+     * @return  string[]  element names, sorted
+     *
+     * @since   1.18.19
+     */
+    public static function enabledPlugins(array $rows): array
+    {
+        $out = [];
+
+        foreach ($rows as $row) {
+            $row = (array) $row;
+
+            if ((int) ($row['enabled'] ?? 0) === 1 && ($row['element'] ?? '') !== '') {
+                $out[] = (string) $row['element'];
+            }
+        }
+
+        sort($out);
+
+        return array_values(array_unique($out));
+    }
+
+    /**
      * Which extra layers an .htaccess puts in front of /administrator.
      *
      * Looks in the .htaccess of the administrator folder and in the

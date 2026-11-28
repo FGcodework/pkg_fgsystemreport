@@ -28,6 +28,36 @@ below. Check this line when auditing for known TCPDF CVEs; update the
 `administrator/assets/library/TCPDF/library/VERSION` file's value here
 too whenever it's bumped again, so this note doesn't go stale.)
 
+## [1.18.20]
+
+### Fixed - Hosting quota did not count tmp, cache and logs
+- The Disk usage scan skips the folders `cache`, `tmp` and `logs` by default,
+  so the "Hosting quota" row did not see them - and a full cache or a verbose
+  log ("Log almost everything") is what usually fills a quota. A real scan now
+  also measures the Joomla `tmp`, `cache`, `administrator/cache` and log folders
+  (when the scan left them out, or when they lie outside the site folder) and
+  stores that size with the snapshot; the quota row adds it and shows it in its
+  note. A snapshot made by an older version has no such figure: the note then
+  asks for a new scan.
+
+## [1.18.19]
+
+### Fixed - "Behaviour - Backward Compatibility" check never found the plugin
+- The check looked for a plugin with the element `backcompat`, which does not
+  exist, so it always reported "No". The plugins are `compat` (Joomla 5) and
+  `compat6` (Joomla 5.4 and 6); the check now looks for both and shows which of
+  them is enabled. A site where one is on now gets a warning, as intended:
+  some extension may still rely on the old API it bridges. The note says how to
+  test it (switch the plugin off and look at the site).
+
+### Added - two Security Check rows
+- **API authentication with a password (Basic)**: warns when the plugin "API
+  Authentication - Basic" is enabled (a user name and password go with every
+  request to the Joomla API; the Token plugin is the safer way).
+- **Log almost everything**: warns when this Global Configuration option is on.
+  It is meant for hunting a fault; the log files grow very quickly and can fill
+  the hosting quota.
+
 ## [1.18.18]
 
 Also covers the intermediate builds 1.18.14 - 1.18.17, which were never kept as

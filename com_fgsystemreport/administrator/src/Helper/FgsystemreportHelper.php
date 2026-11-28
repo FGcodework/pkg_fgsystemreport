@@ -1047,12 +1047,18 @@ class FgsystemreportHelper
 			$add('COM_FGSYSTEMREPORT_SEC_HOSTING_QUOTA', 'info', Text::_('COM_FGSYSTEMREPORT_SEC_HOSTING_QUOTA_NO_SCAN_VALUE'),
 				Text::_('COM_FGSYSTEMREPORT_SEC_HOSTING_QUOTA_NO_SCAN'));
 		} else {
-			$usedBytes = (int) $lastScan->total + $otherMb * 1048576;
+			$leftOut   = $lastScan->excluded === null ? 0 : (int) $lastScan->excluded;
+			$usedBytes = (int) $lastScan->total + $leftOut + $otherMb * 1048576;
 			$q         = HardeningHelper::quotaStatus($usedBytes, $quotaMb);
 			$note      = Text::sprintf('COM_FGSYSTEMREPORT_SEC_HOSTING_QUOTA_BASIS',
 				\Joomla\CMS\HTML\HTMLHelper::_('date', $lastScan->scanned_at, 'Y-m-d H:i'),
 				\Joomla\CMS\HTML\HTMLHelper::_('number.bytes', (int) $lastScan->total),
+				\Joomla\CMS\HTML\HTMLHelper::_('number.bytes', $leftOut),
 				\Joomla\CMS\HTML\HTMLHelper::_('number.bytes', $otherMb * 1048576));
+
+			if ($lastScan->excluded === null) {
+				$note .= ' ' . Text::_('COM_FGSYSTEMREPORT_SEC_HOSTING_QUOTA_RESCAN');
+			}
 
 			if ($q['status'] !== 'ok') {
 				$note = Text::_('COM_FGSYSTEMREPORT_SEC_HOSTING_QUOTA_HIGH') . ' ' . $note;
@@ -1222,14 +1228,35 @@ class FgsystemreportHelper
 		// 18) "Behaviour - Backward Compatibility" plugin status - relevant
 		// when preparing for Joomla 6/7, since some old API only still
 		// works because this plugin is bridging it.
-		$backCompatEnabled = (int) $db->setQuery(
-			"SELECT enabled FROM #__extensions WHERE type = 'plugin'"
-			. " AND folder = 'behaviour' AND element = 'backcompat'"
-		)->loadResult();
+		// The elements are "compat" (Joomla 5) and "compat6" (Joomla 5.4 and 6);
+		// there is no "backcompat" plugin.
+		$backCompatOn = HardeningHelper::enabledPlugins((array) $db->setQuery(
+			"SELECT element, enabled FROM #__extensions WHERE type = 'plugin'"
+			. " AND folder = 'behaviour' AND element IN ('compat', 'compat6')"
+		)->loadAssocList());
 
-		$add('COM_FGSYSTEMREPORT_SEC_BACKCOMPAT', $backCompatEnabled ? 'warning' : 'ok',
-			$backCompatEnabled ? Text::_('JYES') : Text::_('JNO'),
-			$backCompatEnabled ? Text::_('COM_FGSYSTEMREPORT_SEC_BACKCOMPAT_ENABLED') : '');
+		$add('COM_FGSYSTEMREPORT_SEC_BACKCOMPAT', $backCompatOn ? 'warning' : 'ok',
+			$backCompatOn ? implode(', ', $backCompatOn) : Text::_('JNO'),
+			$backCompatOn ? Text::_('COM_FGSYSTEMREPORT_SEC_BACKCOMPAT_ENABLED') : '');
+
+		// 18b) API authentication with a password (Basic) - a password travels with
+		// every request; the token plugin is the safer way to call the Joomla API.
+		$apiBasicOn = in_array('basic', HardeningHelper::enabledPlugins((array) $db->setQuery(
+			"SELECT element, enabled FROM #__extensions WHERE type = 'plugin'"
+			. " AND folder = 'api-authentication' AND element = 'basic'"
+		)->loadAssocList()), true);
+
+		$add('COM_FGSYSTEMREPORT_SEC_API_BASIC_AUTH', $apiBasicOn ? 'warning' : 'ok',
+			$apiBasicOn ? Text::_('JYES') : Text::_('JNO'),
+			$apiBasicOn ? Text::_('COM_FGSYSTEMREPORT_SEC_API_BASIC_AUTH_ON') : '');
+
+		// 18c) "Log almost everything" writes a very large volume of log entries
+		if ((int) $app->get('log_everything', 0) === 1) {
+			$add('COM_FGSYSTEMREPORT_SEC_LOG_EVERYTHING', 'warning', Text::_('JYES'),
+				Text::_('COM_FGSYSTEMREPORT_SEC_LOG_EVERYTHING_ON'));
+		} else {
+			$add('COM_FGSYSTEMREPORT_SEC_LOG_EVERYTHING', 'ok', Text::_('JNO'), '');
+		}
 
 		// 19) PHP/DB clock skew - a desynced server and database clock is
 		// a subtle, hard-to-diagnose source of bugs (premature or late
@@ -2794,6 +2821,31 @@ class FgsystemreportHelper
 	{
 		$scan         = self::scanDiskUsage($path, $exclude, $topN, self::getDiskScanLimits());
 		$scan['time'] = time();
+
+		// The folders left out of the scan (tmp, cache, logs) still count against a
+		// hosting quota, and a verbose log or a full cache is what usually fills it:
+		// measure them separately so the quota row can add them.
+		$scan['excluded'] = 0;
+
+		if (empty($scan['partial'])) {
+			$app        = Factory::getApplication();
+			$candidates = [
+				(string) $app->get('tmp_path', JPATH_ROOT . '/tmp'),
+				JPATH_ROOT . '/cache',
+				JPATH_ADMINISTRATOR . '/cache',
+				(string) $app->get('log_path', JPATH_ADMINISTRATOR . '/logs'),
+			];
+
+			// Each folder gets at most 10 seconds on top of the scan itself.
+			$limits         = self::getDiskScanLimits();
+			$limits['time'] = $limits['time'] > 0 ? min(10, $limits['time']) : 10;
+
+			foreach (DiskHistoryHelper::leftOutFolders($candidates, $exclude, $path) as $folder) {
+				if (is_dir($folder)) {
+					$scan['excluded'] += (int) self::scanDiskUsage($folder, [], 1, $limits)['total'];
+				}
+			}
+		}
 
 		// This only runs on a real scan (cache miss / forced rescan), so each
 		// run is one snapshot for the Disk Usage comparison. A partial scan

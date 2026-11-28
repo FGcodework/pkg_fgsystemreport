@@ -175,6 +175,12 @@ return [
         assertSame('missing', H::writeTest($d . '/nope'));
         assertSame('missing', H::writeTest(''));
     },
+    'enabled plugins: only enabled rows, names sorted and unique' => function () {
+        assertSame(['compat6'], H::enabledPlugins([['element' => 'compat', 'enabled' => 0], ['element' => 'compat6', 'enabled' => '1']]));
+        assertSame(['basic', 'token'], H::enabledPlugins([(object) ['element' => 'token', 'enabled' => 1], ['element' => 'basic', 'enabled' => 1], ['element' => 'basic', 'enabled' => 1]]));
+        assertSame([], H::enabledPlugins([]));
+        assertSame([], H::enabledPlugins([['element' => 'compat', 'enabled' => 0]]));
+    },
     'leftover scripts in the web root: kickstart is caught, normal files are not' => function () {
         foreach (['kickstart.php', 'Kickstart.php', 'kickstart-8.0.php', 'phpinfo.php', 'adminer.php', 'test.php'] as $n) {
             assertTrue(H::isLeftoverTool($n), $n);

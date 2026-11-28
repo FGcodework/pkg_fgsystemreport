@@ -28,6 +28,9 @@ class DiskHistoryHelper
 {
 	private const TABLE = '#__fgsystemreport_diskscan';
 
+	/** Reserved key in the stored folder list: bytes in the folders left out of the scan. */
+	public const EXCLUDED_KEY = '__excluded';
+
 	/** Keep at most this many snapshots per exclude list. */
 	private const MAX_PER_HASH = 60;
 
@@ -98,6 +101,12 @@ class DiskHistoryHelper
 				$rel[(string) (substr($path, strlen($root)) ?: '/')] = (int) $bytes;
 			}
 
+			// Size of the Joomla folders the scan left out (tmp, cache, logs), kept under
+			// a reserved key and taken out again when the snapshot is read.
+			if (isset($scan['excluded'])) {
+				$rel[self::EXCLUDED_KEY] = max(0, (int) $scan['excluded']);
+			}
+
 			$json = json_encode($rel, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 			$now  = Factory::getDate()->toSql();
 
@@ -145,8 +154,8 @@ class DiskHistoryHelper
 			)->loadObjectList() ?: [];
 
 			foreach ($rows as $r) {
-				$r->dirs  = json_decode((string) $r->dirs, true) ?: [];
-				$r->total = (int) $r->total;
+				[$r->dirs, $r->excluded] = self::splitExcluded(json_decode((string) $r->dirs, true) ?: []);
+				$r->total                = (int) $r->total;
 			}
 
 			return [$rows[0] ?? null, $rows[1] ?? null];
@@ -156,7 +165,73 @@ class DiskHistoryHelper
 	}
 
 	/**
-	 * Latest snapshot of any exclude list (->scanned_at UTC, ->total), or null.
+	 * Take the reserved key out of a stored folder list.
+	 *
+	 * @param   array  $stored  decoded JSON of a snapshot
+	 *
+	 * @return  array  [folders (path => bytes), bytes left out of the scan or null when the snapshot has no such figure]
+	 *
+	 * @since   1.18.20
+	 */
+	public static function splitExcluded(array $stored): array
+	{
+		$excluded = array_key_exists(self::EXCLUDED_KEY, $stored) ? max(0, (int) $stored[self::EXCLUDED_KEY]) : null;
+		unset($stored[self::EXCLUDED_KEY]);
+
+		return [$stored, $excluded];
+	}
+
+	/**
+	 * Which Joomla folders were left out of a disk scan but still use the hosting
+	 * quota: the candidates whose name is in the exclude list, plus any outside the
+	 * site folder (a scan never looks there). Nested folders are dropped. Pure string
+	 * logic, no file access.
+	 *
+	 * @param   string[]  $candidates  e.g. tmp, cache, administrator/cache and log paths
+	 * @param   string[]  $exclude     folder names the scan skipped
+	 * @param   string    $root        site folder
+	 *
+	 * @return  string[]
+	 *
+	 * @since   1.18.20
+	 */
+	public static function leftOutFolders(array $candidates, array $exclude, string $root): array
+	{
+		$norm = static fn (string $p): string => rtrim(str_replace('\\', '/', $p), '/');
+		$root = $norm($root);
+		$list = [];
+
+		foreach ($candidates as $c) {
+			$c = $norm((string) $c);
+
+			if ($c === '' || $c === $root) {
+				continue;
+			}
+
+			$inside = strpos($c . '/', $root . '/') === 0;
+
+			if ($inside && !in_array(basename($c), $exclude, true)) {
+				continue;
+			}
+
+			$list[$c] = true;
+		}
+
+		$paths = array_keys($list);
+
+		return array_values(array_filter($paths, static function (string $p) use ($paths): bool {
+			foreach ($paths as $other) {
+				if ($other !== $p && strpos($p . '/', $other . '/') === 0) {
+					return false;
+				}
+			}
+
+			return true;
+		}));
+	}
+
+	/**
+	 * Latest snapshot of any exclude list (->scanned_at UTC, ->total, ->excluded), or null.
 	 *
 	 * @since  1.18.14
 	 */
@@ -169,12 +244,21 @@ class DiskHistoryHelper
 		try {
 			$db = Factory::getContainer()->get('DatabaseDriver');
 
-			return $db->setQuery(
-				$db->getQuery(true)->select(['scanned_at', 'total'])->from($db->quoteName(self::TABLE))
+			$row = $db->setQuery(
+				$db->getQuery(true)->select(['scanned_at', 'total', 'dirs'])->from($db->quoteName(self::TABLE))
 					->order($db->quoteName('id') . ' DESC'),
 				0,
 				1
-			)->loadObject() ?: null;
+			)->loadObject();
+
+			if (!$row) {
+				return null;
+			}
+
+			[, $row->excluded] = self::splitExcluded(json_decode((string) $row->dirs, true) ?: []);
+			unset($row->dirs);
+
+			return $row;
 		} catch (\Throwable $e) {
 			return null;
 		}
