@@ -49,7 +49,7 @@ final class SecurityGroupHelper
         // Joomla configuration
         'DEBUG' => 'config', 'ERROR_LEAK' => 'config', 'LOG_EVERYTHING' => 'config', 'API_BASIC_AUTH' => 'access', 'ERROR_REPORTING' => 'config', 'CONFIG' => 'config', 'SYSTEM_CACHE' => 'config',
         // database, mail and operation
-        'DB_PREFIX' => 'ops', 'DB_BLOAT' => 'ops', 'SQL_MODE' => 'ops', 'ORPHAN_ASSETS' => 'ops', 'ORPHAN_EXT' => 'ops',
+        'DB_PREFIX' => 'ops', 'DB_BLOAT' => 'ops', 'SQL_MODE' => 'ops', 'ORPHAN_ASSETS' => 'ops', 'ORPHAN_EXT' => 'ops', 'MENU_TARGETS' => 'ops',
         'BACKUP' => 'ops', 'MAIL_DNS' => 'ops', 'SCHED' => 'ops', 'FATALS' => 'ops',
     ];
 

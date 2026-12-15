@@ -935,6 +935,64 @@ class FgsystemreportHelper
 			$add('COM_FGSYSTEMREPORT_SEC_NO_UPDATE_SITE', 'ok', '0', '');
 		}
 
+		// 12a) Published menu items whose article or category is gone, trashed or
+		// unpublished: the visitor gets a 404 or an empty page. Database only.
+		try {
+			$menuItems = (array) $db->setQuery(
+				$db->getQuery(true)->select(['id', 'title', 'link'])->from($db->quoteName('#__menu'))
+					->where($db->quoteName('client_id') . ' = 0')
+					->where($db->quoteName('published') . ' = 1')
+					->where($db->quoteName('type') . ' = ' . $db->quote('component'))
+					->where($db->quoteName('link') . ' LIKE ' . $db->quote('index.php?option=com_content%')),
+				0,
+				5000
+			)->loadAssocList();
+
+			$wanted = ['article' => [], 'category' => []];
+
+			foreach ($menuItems as $mi) {
+				$t = MenuTargetHelper::parseTarget((string) $mi['link']);
+
+				if ($t !== null) {
+					$wanted[$t['type']][$t['id']] = true;
+				}
+			}
+
+			$states = ['article' => [], 'category' => []];
+
+			foreach (['article' => ['#__content', 'state', ''], 'category' => ['#__categories', 'published', 'com_content']] as $type => [$table, $col, $ext]) {
+				foreach (array_chunk(array_keys($wanted[$type]), 500) as $ids) {
+					$q = $db->getQuery(true)->select([$db->quoteName('id'), $db->quoteName($col)])->from($db->quoteName($table))
+						->where($db->quoteName('id') . ' IN (' . implode(',', array_map('intval', $ids)) . ')');
+
+					if ($ext !== '') {
+						$q->where($db->quoteName('extension') . ' = ' . $db->quote($ext));
+					}
+
+					foreach ((array) $db->setQuery($q)->loadAssocList() as $r) {
+						$states[$type][(int) $r['id']] = (int) $r[$col];
+					}
+				}
+			}
+
+			$bad = MenuTargetHelper::findProblems($menuItems, $states['article'], $states['category']);
+
+			if ($bad) {
+				$lines = [];
+
+				foreach (array_slice($bad, 0, 8) as $b) {
+					$lines[] = Text::sprintf('COM_FGSYSTEMREPORT_SEC_MENU_TARGETS_' . strtoupper($b['reason']), $b['title'], $b['menu'], $b['target']);
+				}
+
+				$add('COM_FGSYSTEMREPORT_SEC_MENU_TARGETS', 'warning', (string) count($bad),
+					Text::_('COM_FGSYSTEMREPORT_SEC_MENU_TARGETS_FOUND') . ' ' . implode('; ', $lines) . (count($bad) > 8 ? '; ...' : ''));
+			} else {
+				$add('COM_FGSYSTEMREPORT_SEC_MENU_TARGETS', 'ok', '0', '');
+			}
+		} catch (\Throwable $e) {
+			// A table is missing or the query failed: leave the row out.
+		}
+
 		// 12b) Extension records whose files are gone (uninstalled by deleting
 		// the folder, renamed, or a failed install): they clutter the Manage
 		// list and can hide a half-removed extension.

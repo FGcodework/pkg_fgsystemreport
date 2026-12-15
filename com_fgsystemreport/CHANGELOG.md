@@ -28,6 +28,17 @@ below. Check this line when auditing for known TCPDF CVEs; update the
 `administrator/assets/library/TCPDF/library/VERSION` file's value here
 too whenever it's bumped again, so this note doesn't go stale.)
 
+## [1.18.21]
+
+### Added - menu items pointing to missing content
+- New Security Check row (theme "Database, mail and operations"): lists
+  published menu items of the site whose article or category does not exist,
+  is in the trash or is unpublished, so a visitor gets an error or an empty
+  page. Only the database is read, no web requests. Archived articles and
+  categories are fine (they are still shown). Menu items that are not
+  published, are links, separators or other components are not checked, and
+  neither are the publishing dates of an article.
+
 ## [1.18.20]
 
 ### Fixed - Hosting quota did not count tmp, cache and logs
